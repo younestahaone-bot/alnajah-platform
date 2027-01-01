@@ -2,14 +2,14 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'منصة النجاح التعليمية',
-    short_name: 'النجاح',
-    description: 'منصة النجاح التعليمية للدروس، الامتحانات، البث المباشر، ومتابعة الطلاب',
+    name: 'منصة المتفوقين',
+    short_name: 'المتفوقين',
+    description: 'منصة تعليمية خاصة للدروس، الامتحانات، البث المباشر، ومتابعة الطلاب',
     start_url: '/',
     display: 'standalone',
     orientation: 'portrait',
-    background_color: '#0a1627',
-    theme_color: '#0a1627',
+    background_color: '#0b1020',
+    theme_color: '#1e3a8a',
     lang: 'ar',
     dir: 'rtl',
     icons: [
@@ -28,4 +28,3 @@ export default function manifest(): MetadataRoute.Manifest {
     ],
   };
 }
-```

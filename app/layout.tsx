@@ -3,12 +3,12 @@ import './globals.css';
 import PwaRegister from './components/PwaRegister';
 
 export const metadata: Metadata = {
-  title: 'منصة النجاح التعليمية',
-  description: 'منصة النجاح التعليمية — إدارة المجموعات، الفيديوهات، البث المباشر، الكتب، والامتحانات على جميع الأجهزة',
+  title: 'منصة المتفوقين',
+  description: 'إدارة المجموعات، الفيديوهات، البث المباشر، الكتب، والامتحانات على جميع الأجهزة',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'النجاح',
+    title: 'منصة المتفوقين',
   },
   icons: {
     icon: [
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#0a1627',
+  themeColor: '#1e3a8a',
   width: 'device-width',
   initialScale: 1,
 };
