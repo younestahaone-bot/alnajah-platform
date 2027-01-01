@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient';
+import { normalizeDigits } from '@/lib/normalizeDigits';
 import {
   Layers,
   LayoutGrid,
@@ -46,12 +47,7 @@ const GRADES = [
   'ثالثة ثانوي',
 ] as const;
 
-function normalizeDigits(value: string): string {
-  return value
-    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0))
-    .trim();
-}
+
 
 type ContentKind = 'video' | 'live' | 'book' | 'captured' | 'audio';
 type TargetScope = 'grade' | 'group' | 'student';
@@ -961,7 +957,10 @@ ${url}`,
               <Settings className="w-4 h-4" /> إعدادات المنصة
             </button>
             <button
-              onClick={() => {
+              onClick={async () => {
+                try {
+                  await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
+                } catch {}
                 sessionStorage.clear();
                 router.push('/');
               }}
