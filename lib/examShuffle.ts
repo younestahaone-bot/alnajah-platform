@@ -13,7 +13,7 @@ export interface ShuffledQuestion {
   correct_index: number;
 }
 
-function shuffle<T>(items: T[]): T[] {
+export function shuffleArray<T>(items: T[]): T[] {
   const arr = [...items];
   for (let i = arr.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -28,14 +28,14 @@ export function buildShuffledExamPaper(
   shuffleOptions = true
 ): ShuffledQuestion[] {
   const indexed = questions.map((q, idx) => ({ ...q, origNum: idx + 1 }));
-  const ordered = shuffleQuestions ? shuffle(indexed) : indexed;
+  const ordered = shuffleQuestions ? shuffleArray(indexed) : indexed;
 
   return ordered.map((q) => {
     const tagged = q.options.map((text, oi) => ({
       text,
       isCorrect: oi === q.correct_index,
     }));
-    const finalOpts = shuffleOptions ? shuffle(tagged) : tagged;
+    const finalOpts = shuffleOptions ? shuffleArray(tagged) : tagged;
     return {
       id: q.id,
       origNum: q.origNum,
