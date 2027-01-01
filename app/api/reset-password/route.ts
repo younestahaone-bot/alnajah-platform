@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import crypto from 'crypto';
+import { normalizeDigits } from '@/lib/normalizeDigits';
 
-function normalizeDigits(value: string): string {
-  return value
-    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0))
-    .trim();
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 export async function POST(req: Request) {
@@ -54,7 +56,7 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
-      if (recoveryCode !== expectedRecovery) {
+      if (!safeEqual(recoveryCode, expectedRecovery)) {
         return NextResponse.json(
           { error: 'كود / إجابة الاسترداد غير صحيحة.' },
           { status: 401 }
@@ -101,22 +103,18 @@ export async function POST(req: Request) {
         );
       }
 
-      if (!stu) {
-        return NextResponse.json(
-          { error: 'رقم الهاتف غير مسجل على المنصة.' },
-          { status: 404 }
-        );
+      // منع كشف ما إذا كان رقم الهاتف مسجلاً أم لا (Phone Enumeration)
+      if (stu) {
+        await admin.from('direct_messages').insert({
+          student_id: stu.id,
+          sender: 'student',
+          body: `طلب إعادة تعيين الرقم السري للطالب "${stu.name}" (${stu.phone}). يرجى تغيير كلمة المرور من تبويب (المجموعات والطلاب) وإبلاغ الطالب.`,
+        });
       }
-
-      await admin.from('direct_messages').insert({
-        student_id: stu.id,
-        sender: 'student',
-        body: `طلب إعادة تعيين الرقم السري للطالب "${stu.name}" (${stu.phone}). يرجى تغيير كلمة المرور من تبويب (المجموعات والطلاب) وإبلاغ الطالب.`,
-      });
 
       return NextResponse.json({
         ok: true,
-        message: 'تم إرسال طلبك للمعلم في صندوق الرسائل! سيتواصل معك بالرقم السري الجديد قريباً.',
+        message: 'إذا كان رقم الهاتف مسجلاً لدينا، فقد تم إرسال طلبك للمعلم في صندوق الرسائل وسيتواصل معك قريباً.',
       });
     }
 
