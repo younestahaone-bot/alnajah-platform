@@ -1,12 +1,13 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
+import { normalizeDigits } from '@/lib/normalizeDigits';
 
-function normalizeDigits(value: string): string {
-  return value
-    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0))
-    .trim();
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 function signSession(payload: Record<string, string>, secret: string): string {
@@ -30,6 +31,7 @@ export async function POST(req: Request) {
 
     const body = await req.json();
     const role = body?.role;
+    const isProd = process.env.NODE_ENV === 'production';
 
     const admin = createClient(supabaseUrl, serviceKey, {
       auth: { persistSession: false, autoRefreshToken: false },
@@ -52,7 +54,7 @@ export async function POST(req: Request) {
       if (!settings) {
         return NextResponse.json({ error: 'لم يتم العثور على إعدادات المعلم (id=1).' }, { status: 404 });
       }
-      if (normalizeDigits(String(settings.platform_code)) !== pin) {
+      if (!safeEqual(normalizeDigits(String(settings.platform_code)), pin)) {
         return NextResponse.json({ error: 'الرقم السري للمعلم غير صحيح.' }, { status: 401 });
       }
 
@@ -63,7 +65,7 @@ export async function POST(req: Request) {
       const res = NextResponse.json({ ok: true, role: 'teacher' });
       res.cookies.set('ha_session', token, {
         httpOnly: true,
-        secure: true,
+        secure: isProd,
         sameSite: 'lax',
         path: '/',
         maxAge: 60 * 60 * 12,
@@ -72,22 +74,30 @@ export async function POST(req: Request) {
     }
 
     if (role === 'student') {
-      const phone = normalizeDigits(String(body?.phone || '')).replace(/\s+/g, '');
+      const identifier = normalizeDigits(String(body?.phone || '')).replace(/\s+/g, '');
       const password = normalizeDigits(String(body?.password || ''));
-      if (!phone || !password) {
-        return NextResponse.json({ error: 'أدخل رقم الهاتف وكلمة المرور.' }, { status: 400 });
+      if (!identifier || !password) {
+        return NextResponse.json({ error: 'أدخل رقم الهاتف أو البريد الإلكتروني وكلمة المرور.' }, { status: 400 });
       }
-      const { data: stu, error } = await admin
+      const isEmail = identifier.includes('@');
+      const query = admin
         .from('students')
-        .select('id, name, phone, grade, group_id, password')
-        .eq('phone', phone)
-        .maybeSingle();
+        .select('id, name, phone, grade, group_id, password');
+      const { data: stu, error } = isEmail
+        ? await query.ilike('email', identifier).maybeSingle()
+        : await query.eq('phone', identifier).maybeSingle();
 
       if (error) {
+        if (isEmail && error.message.toLowerCase().includes('email')) {
+          return NextResponse.json(
+            { error: 'الدخول بالبريد الإلكتروني يحتاج تفعيل عمود email في قاعدة البيانات أولاً، أو استخدم رقم الهاتف المسجل.' },
+            { status: 400 }
+          );
+        }
         return NextResponse.json({ error: `خطأ من قاعدة البيانات: ${error.message}` }, { status: 500 });
       }
-      if (!stu || normalizeDigits(String(stu.password)) !== password) {
-        return NextResponse.json({ error: 'رقم الهاتف أو كلمة المرور غير صحيحة.' }, { status: 401 });
+      if (!stu || !safeEqual(normalizeDigits(String(stu.password)), password)) {
+        return NextResponse.json({ error: 'بيانات الدخول أو كلمة المرور غير صحيحة.' }, { status: 401 });
       }
 
       const token = signSession(
@@ -101,7 +111,7 @@ export async function POST(req: Request) {
       });
       res.cookies.set('ha_session', token, {
         httpOnly: true,
-        secure: true,
+        secure: isProd,
         sameSite: 'lax',
         path: '/',
         maxAge: 60 * 60 * 24 * 7,
