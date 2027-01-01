@@ -16,6 +16,15 @@ function uint8ArrayToBase64Url(bytes: Uint8Array): string {
   return btoa(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 async function verifyToken(token: string, secret: string): Promise<{ role?: string; exp?: string } | null> {
   try {
     const parts = token.split('.');
@@ -31,7 +40,7 @@ async function verifyToken(token: string, secret: string): Promise<{ role?: stri
     );
     const mac = await crypto.subtle.sign('HMAC', key, enc.encode(data));
     const expected = uint8ArrayToBase64Url(new Uint8Array(mac));
-    if (sig !== expected) return null;
+    if (!constantTimeEqual(sig, expected)) return null;
     const payload = JSON.parse(new TextDecoder().decode(base64UrlToUint8Array(data)));
     if (payload?.exp && Number(payload.exp) < Date.now()) return null;
     return payload;
@@ -49,20 +58,20 @@ export async function middleware(req: NextRequest) {
   const secret = process.env.SESSION_SECRET?.trim();
   const token = req.cookies.get('ha_session')?.value;
   if (!secret || !token) {
-    return NextResponse.redirect(new URL('/', req.url));
+    return NextResponse.redirect(new URL('/login', req.url));
   }
 
   const payload = await verifyToken(token, secret);
   if (!payload?.role) {
-    return NextResponse.redirect(new URL('/', req.url));
+    return NextResponse.redirect(new URL('/login', req.url));
   }
 
   if (isTeacher && payload.role !== 'teacher') {
-    return NextResponse.redirect(new URL('/', req.url));
+    return NextResponse.redirect(new URL('/login', req.url));
   }
 
   if (isStudent && payload.role !== 'student' && payload.role !== 'teacher') {
-    return NextResponse.redirect(new URL('/', req.url));
+    return NextResponse.redirect(new URL('/login', req.url));
   }
 
   return NextResponse.next();
