@@ -23,22 +23,10 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '@/lib/supabaseClient';
+import { normalizeDigits } from '@/lib/normalizeDigits';
+import { shuffleArray } from '@/lib/examShuffle';
 
-function normalizeDigits(value: string): string {
-  return value
-    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0))
-    .trim();
-}
 
-function shuffleArray<T>(arr: T[]): T[] {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
 
 interface StudentProfile {
   id: string;
@@ -169,6 +157,8 @@ export default function StudentPage() {
 
   const activeExamRef = useRef<ActiveExam | null>(null);
   activeExamRef.current = activeExam;
+  const answersRef = useRef<Record<string, number>>({});
+  answersRef.current = answers;
 
   const flash = useCallback((type: 'ok' | 'err', text: string) => {
     setNotice({ type, text });
@@ -179,7 +169,7 @@ export default function StudentPage() {
     if (!isSupabaseConfigured) return;
 
     const [settingsRes, contentRes, unlockRes, payRes, msgRes] = await Promise.all([
-      supabase.from('teacher_settings').select('*').eq('id', 1).single(),
+      supabase.from('teacher_settings').select('teacher_name, subject, show_free_videos, show_paid_videos, show_live, show_books, allow_exams, allow_direct_chat, allow_direct_calls, payment_phone, payment_instructions').eq('id', 1).single(),
       supabase.from('contents').select('*').order('created_at', { ascending: false }),
       supabase.from('student_content_unlocks').select('content_id').eq('student_id', st.id),
       supabase
@@ -222,7 +212,7 @@ export default function StudentPage() {
     const role = sessionStorage.getItem('tp_role');
     const raw = sessionStorage.getItem('tp_student');
     if (role !== 'student' || !raw) {
-      router.replace('/');
+      router.replace('/login?tab=student');
       return;
     }
     try {
@@ -363,9 +353,10 @@ export default function StudentPage() {
 
       // Check existing session or create new
       let sessionId = '';
+      let initialSecondsLeft = (exam.duration_min || 15) * 60;
       const existing = await supabase
         .from('exam_sessions')
-        .select('id, status, tab_warnings')
+        .select('id, status, tab_warnings, started_at')
         .eq('code_id', codeRow.id)
         .maybeSingle();
 
@@ -376,6 +367,10 @@ export default function StudentPage() {
         }
         sessionId = existing.data.id;
         setWarnings(existing.data.tab_warnings || 0);
+        if (existing.data.started_at) {
+          const elapsedSec = Math.floor((Date.now() - new Date(existing.data.started_at).getTime()) / 1000);
+          initialSecondsLeft = Math.max(0, initialSecondsLeft - Math.max(0, elapsedSec));
+        }
       } else {
         const created = await supabase
           .from('exam_sessions')
@@ -401,13 +396,20 @@ export default function StudentPage() {
         setWarnings(0);
       }
 
-      setAnswers({});
+      let restoredAnswers: Record<string, number> = {};
+      try {
+        const saved = localStorage.getItem(`ha_exam_answers_${sessionId}`);
+        if (saved) restoredAnswers = JSON.parse(saved);
+      } catch {
+        restoredAnswers = {};
+      }
+      setAnswers(restoredAnswers);
       setActiveExam({
         sessionId,
         examTitle: exam.title,
         durationMin: exam.duration_min || 15,
         questions: formatted,
-        secondsLeft: (exam.duration_min || 15) * 60,
+        secondsLeft: initialSecondsLeft,
       });
     } finally {
       setExamLoading(false);
@@ -415,8 +417,13 @@ export default function StudentPage() {
   }
 
   async function selectAnswer(qId: string, optIdx: number) {
-    const next = { ...answers, [qId]: optIdx };
+    const next = { ...answersRef.current, [qId]: optIdx };
     setAnswers(next);
+    if (activeExam) {
+      try {
+        localStorage.setItem(`ha_exam_answers_${activeExam.sessionId}`, JSON.stringify(next));
+      } catch {}
+    }
     if (activeExam && isSupabaseConfigured) {
       await supabase
         .from('exam_sessions')
@@ -431,8 +438,9 @@ export default function StudentPage() {
     setSubmittingExam(true);
     try {
       let score = 0;
+      const latestAnswers = answersRef.current;
       for (const q of exam.questions) {
-        const chosenIdx = answers[q.id];
+        const chosenIdx = latestAnswers[q.id];
         if (chosenIdx !== undefined && q.options[chosenIdx]?.isCorrect) score += 1;
       }
       const total = exam.questions.length;
@@ -449,6 +457,9 @@ export default function StudentPage() {
         }
       }
 
+      try {
+        localStorage.removeItem(`ha_exam_answers_${exam.sessionId}`);
+      } catch {}
       setExamResult({ score, total, title: exam.examTitle });
       setActiveExam(null);
       setExamCode('');
@@ -615,7 +626,10 @@ export default function StudentPage() {
     else await loadData(student);
   }
 
-  function handleLogout() {
+  async function handleLogout() {
+    try {
+      await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
+    } catch {}
     sessionStorage.removeItem('tp_role');
     sessionStorage.removeItem('tp_student');
     router.replace('/');
